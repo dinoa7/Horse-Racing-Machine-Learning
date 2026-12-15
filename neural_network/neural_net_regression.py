@@ -41,6 +41,7 @@ REPO = os.path.dirname(HERE)
 sys.path.insert(0, REPO)
 sys.path.insert(1, os.path.join(REPO, "linear_regression"))
 from linear_regression_QOL import plot_predicted_vs_actual  # noqa: E402
+from horse_ml.features import add_form_features, form_feature_matrix  # noqa: E402
 from horse_ml.data import (  # noqa: E402
     feature_matrix, load_races, random_row_split, sample_races, split_report, time_race_split, TARGET,
 )
@@ -77,6 +78,10 @@ def parse_args(argv=None):
                    help="where sim_input.csv, residual_sigma.txt and train_metrics.json go")
     p.add_argument("--split", choices=["time", "random"], default="time",
                    help="time = latest races held out whole (default); random = original row split")
+    p.add_argument("--features", choices=["form", "basic"], default="form",
+                   help="form = race-relative inputs plus horse/jockey/trainer history and Elo, predicting "
+                        "seconds relative to the field average (default); basic = the original six "
+                        "columns predicting raw finish time")
     p.add_argument("--test-frac", type=float, default=0.1)
     p.add_argument("--epochs", type=int, default=200)
     p.add_argument("--folds", type=int, default=5)
@@ -152,6 +157,10 @@ def main(argv=None):
 
     ##************************Data Grab************************
     races = load_races(args.data)
+    if args.features == "form":
+        # History is built on the full table before any sampling or splitting.
+        # Each row only uses races from earlier days, so this cannot leak.
+        races = add_form_features(races)
     if args.sample_races:
         races = sample_races(races, args.sample_races, seed=args.seed)
 
@@ -163,8 +172,17 @@ def main(argv=None):
     report = split_report(train_df, test_df)
     print("Split:", json.dumps(report, indent=2))
 
-    x_train_df, x_test_df = feature_matrix(train_df), feature_matrix(test_df)
-    y_train, y_test = train_df[TARGET].to_numpy(), test_df[TARGET].to_numpy()
+    if args.features == "form":
+        x_train_df, x_test_df = form_feature_matrix(train_df), form_feature_matrix(test_df)
+        # Target: seconds slower (+) or faster (-) than the field average. Who
+        # wins depends only on this, and it removes distance, going and pace.
+        y_train, y_test = train_df["time_dev"].to_numpy(), test_df["time_dev"].to_numpy()
+        unit = "s relative to field average"
+    else:
+        x_train_df, x_test_df = feature_matrix(train_df), feature_matrix(test_df)
+        y_train, y_test = train_df[TARGET].to_numpy(), test_df[TARGET].to_numpy()
+        unit = "s"
+    print(f"Features: {args.features} ({x_train_df.shape[1]} columns), target in {unit}")
 
     #************************Race-grouped cross-validation************************
     # GroupKFold keeps every race inside one fold. Out-of-fold predictions give
@@ -244,7 +262,7 @@ def main(argv=None):
     with open(os.path.join(args.out_dir, "residual_sigma.txt"), "w") as f:
         f.write(str(sigma_within))
     metrics = {
-        "split": args.split, "epochs": args.epochs, "split_report": report,
+        "split": args.split, "features": args.features, "epochs": args.epochs, "split_report": report,
         "cv_val_mse_mean": float(np.mean(fold_mse)), "test_rmse": test_rmse,
         "winner_accuracy": acc, "favorite_accuracy": float(fav),
         "sigma_global": sigma_global, "sigma_within_race": sigma_within,
