@@ -29,6 +29,20 @@ An earlier version of this project reported accuracy from a random row split and
 ![Calibration](reports/calibration.png)
 ![Bankroll](reports/bankroll.png)
 
+## Race explorer
+
+An interactive Streamlit app for browsing the held-out races: pick a race, see the model's win probabilities next to the market's, each runner's expected value and finishing position, and the most likely exotic combinations. A second tab shows calibration and the bankroll curves.
+
+```bash
+pip install -r requirements.txt
+streamlit run app/streamlit_app.py
+```
+
+It works straight after cloning, using a demo run bundled in `app/demo_data/`. Once you have run the pipeline yourself it switches to your own output in `general_dataset/`. The demo run uses 100,000 trials per race, so its figures differ slightly from the 10,000-trial tables in this README.
+
+![Race explorer](docs/explorer_race.png)
+![Overall performance](docs/explorer_overall.png)
+
 ## Form features
 
 `horse_ml/features.py` builds 17 history features for every runner, using only races from earlier days. Same-day results are excluded too, since a jockey's fifth ride of the day should not know how the first four went.
@@ -118,6 +132,7 @@ neural_network/       PyTorch model (training, evaluation, export for the simula
 linear_regression/    Baseline linear regression notebooks
 cpp_simulation/       Multithreaded Monte Carlo win-probability simulator (C++17, Catch2 tests)
 horse_ml/             Shared Python: leak-free splits, form features, backtest, calibration
+app/                  Streamlit race explorer and a bundled demo run
 scripts/              evaluate.py (backtest + calibration), compare_models.py (with-odds vs no-odds),
                       download_data.py (rebuild data from Kaggle)
 tests/                pytest unit tests and an end-to-end smoke test
