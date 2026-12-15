@@ -38,6 +38,8 @@ std::vector<HorseEntry> read_sim_input(const std::string& path) {
         e.actual_finish_time    = std::stod(f[3]);
         e.won                   = std::stoi(f[4]);
         e.win_odds              = std::stod(f[5]);
+        // Optional trailing columns: date (ignored), result (finishing position).
+        if (f.size() >= 8 && !f[7].empty()) e.result = static_cast<int>(std::stod(f[7]));
         entries.push_back(std::move(e));
     }
     return entries;
@@ -60,13 +62,15 @@ void write_sim_output(const std::string& path, const std::vector<SimResult>& res
     if (!file.is_open()) {
         throw std::runtime_error("Cannot open output file for writing: " + path);
     }
-    file << "race_id,horse_id,win_probability,won,win_odds\n";
+    file << "race_id,horse_id,win_probability,won,win_odds,top2_probability,top3_probability\n";
     file << std::fixed << std::setprecision(6);
     for (const auto& r : results) {
         file << r.race_id << ","
              << r.horse_id << ","
              << r.win_probability << ","
              << r.won << ","
-             << r.win_odds << "\n";
+             << r.win_odds << ","
+             << r.top2_probability << ","
+             << r.top3_probability << "\n";
     }
 }

@@ -62,6 +62,27 @@ cpp_simulation/build/monte_carlo --input general_dataset/with_odds/sim_input.csv
 python scripts/compare_models.py --report reports/odds_comparison.md
 ```
 
+## Exotic bets
+
+Because the simulator samples whole races, it can price more than the win bet. Each trial now records the first three finishers, which gives probabilities for the Hong Kong pools that depend on finishing order:
+
+| Bet | Wins when | Top pick hits | Result in model's top 5 | Avg probability given to the actual result | Equal-chance baseline |
+|---|---|---|---|---|---|
+| Quinella | your two horses finish 1st and 2nd, any order | 8.0% | 27.9% | 0.0281 | 0.0150 |
+| Exacta | your two horses finish 1st and 2nd, in order | 4.1% | 16.9% | 0.0142 | 0.0075 |
+| Trio | your three horses fill the first three, any order | 4.3% | 13.0% | 0.0104 | 0.0049 |
+| Tierce | your three horses finish 1st, 2nd, 3rd in order | 0.5% | 2.5% | 0.0018 | 0.0008 |
+
+Measured on the 634 held-out races with an unambiguous finishing order (3 had dead heats), 10,000 trials each. The model gives the actual result roughly twice the probability that "every combination is equally likely" would. There is no ROI figure for these bets because the dataset's dividend columns for exotic pools were dropped during cleaning; this section measures ranking quality only.
+
+`sim_output.csv` also gains `top2_probability` and `top3_probability` per horse (top 3 is a Place bet). `--exotics PATH` writes the most likely combinations per race:
+
+```bash
+./monte_carlo --exotics ../../general_dataset/exotics.csv --exotics-top 5 --trials 100000
+```
+
+Tierce has up to 2,184 combinations in a 14-runner field, so use more trials than the default when you care about individual tierce probabilities.
+
 ## Evaluation fix
 
 The first version split the data by row at random (`train_test_split` on runners, plain `KFold`). Measured on this dataset, that split:
@@ -207,8 +228,10 @@ cmake --build . --config Release
 | `--trials N` | `10000` | Monte Carlo trials per race |
 | `--seed N` | `42` | RNG seed |
 | `--threads N` | `0` (all cores) | Worker threads. Output is identical for any N |
+| `--exotics PATH` | *(off)* | Also write the most likely quinella, exacta, trio and tierce combinations per race |
+| `--exotics-top N` | `5` | Combinations kept per race and bet type |
 
-Races are simulated in parallel with `std::thread`. Each race has its own RNG seeded from the seed and the race index, so results are reproducible regardless of thread count. Measured on 4 cores, 637 races at 200,000 trials each: 25.9 s on 1 thread, 12.9 s on 2, 6.5 s on 4.
+Races are simulated in parallel with `std::thread`. Each race has its own RNG seeded from the seed and the race index, so results are reproducible regardless of thread count. Measured on 4 cores, 637 races at 200,000 trials each, recording the first three finishers: 38.4 s on 1 thread, 9.6 s on 4.
 
 ## Step 5 — Evaluate (calibration + backtest)
 

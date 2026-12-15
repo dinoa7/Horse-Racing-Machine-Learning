@@ -45,6 +45,8 @@ def test_training_exports_full_races(trained):
     assert list(sim.columns[:6]) == ["race_id", "horse_id", "predicted_finish_time",
                                      "actual_finish_time", "won", "win_odds"]
     assert sim.groupby("race_id").won.max().eq(1).all()
+    assert list(sim.columns[6:]) == ["date", "result"]
+    assert sim.groupby("race_id").result.min().eq(1).all()
     assert metrics["split_report"]["races_in_both"] == 0
     sigma = float((out / "residual_sigma.txt").read_text())
     assert sigma > 0
@@ -60,9 +62,21 @@ def test_simulator_and_evaluation(trained):
     res = subprocess.run([binary, "--input", str(out / "sim_input.csv"),
                           "--output", str(out / "sim_output.csv"),
                           "--sigma-file", str(out / "residual_sigma.txt"),
-                          "--trials", "2000", "--threads", "2"],
+                          "--trials", "2000", "--threads", "2",
+                          "--exotics", str(out / "exotics.csv")],
                          capture_output=True, text=True, check=True)
     assert "Top-1 accuracy" in res.stdout
+    assert "Exotic bets" in res.stdout
+    sim_out = pd.read_csv(out / "sim_output.csv")
+    assert list(sim_out.columns[:5]) == ["race_id", "horse_id", "win_probability", "won", "win_odds"]
+    per_race = sim_out.groupby("race_id")[["win_probability", "top2_probability", "top3_probability"]].sum()
+    assert (per_race["win_probability"] - 1).abs().max() < 1e-6
+    assert (per_race["top2_probability"] - 2).abs().max() < 1e-6
+    assert (per_race["top3_probability"] - 3).abs().max() < 1e-6
+    ex = pd.read_csv(out / "exotics.csv")
+    assert set(ex.bet_type) == {"quinella", "exacta", "trio", "tierce"}
+    assert ex.groupby(["race_id", "bet_type"]).size().max() == 5
+    assert ex.hit.isin([0, 1, -1]).all() and ex.probability.between(0, 1).all()
     sys.path.insert(0, os.path.join(REPO, "scripts"))
     import evaluate
 

@@ -18,6 +18,7 @@ add_library(sim_lib STATIC
     src/csv_io.cpp
     src/simulation.cpp
     src/metrics.cpp
+    src/exotics.cpp
 )
 target_include_directories(sim_lib PUBLIC src)
 find_package(Threads REQUIRED)
