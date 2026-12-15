@@ -8,26 +8,40 @@ Predicts horse race finish times with a PyTorch neural network, turns those pred
 
 Test set: the most recent 637 races (7,953 runners, 2004-10-31 to 2005-08-28). The model never sees these races, or any race from the same days, during training.
 
-| | Model | Market (odds) |
-|---|---|---|
-| Top-1 winner accuracy | 6.9% | 28.7% |
-| Brier score (lower is better) | 0.0750 | 0.0675 |
-| Log loss (lower is better) | 0.2863 | 0.2415 |
-| Expected calibration error | 0.022 | 0.008 |
+| | Basic model | Form model (default) | Market (odds) |
+|---|---|---|---|
+| Top-1 winner accuracy | 6.9% | **21.4%** | 28.7% |
+| Brier score (lower is better) | 0.0750 | **0.0707** | 0.0675 |
+| Log loss (lower is better) | 0.2863 | **0.2621** | 0.2415 |
+| Expected calibration error | 0.022 | **0.012** | 0.008 |
 
-| Strategy | Bets | ROI | Hit rate |
+| Strategy (form model) | Bets | ROI | Hit rate |
 |---|---|---|---|
 | Bet the favorite, flat 1 unit (baseline) | 637 | -12.1% | 29.4% |
-| Model top pick, flat 1 unit | 637 | -18.9% | 6.8% |
-| Model +EV selections, flat 1 unit | 4,341 | -26.8% | 3.2% |
-| Model +EV selections, quarter Kelly | 4,341 | -81.3% (bankroll lost) | 3.2% |
+| Model top pick, flat 1 unit | 637 | -19.8% | 21.4% |
+| Model +EV selections, flat 1 unit | 3,871 | -23.0% | 4.0% |
+| Model +EV selections, quarter Kelly | 3,871 | -24.9% (bankroll lost) | 4.0% |
 
-**The honest reading: this model does not beat the market, and it is no better than picking a runner at random** (a random pick wins about 8% of the time in a 12.5-runner field). Its inputs are the handicap basics (draw, rating, weights, age, distance, class), and Hong Kong handicapping is designed to make those cancel out. The betting market prices in form, jockey, trainer and pace, which this model does not see. The +EV filter mostly selects long shots the model overrates, which is why Kelly staking loses the bankroll.
+**The honest reading.** A random pick wins about 8% of the time in a 12.5-runner field. The basic model (draw, rating, weights, age, distance, class) is no better than that: Hong Kong handicapping is designed to make those inputs cancel out. Adding history that is only built from earlier race days (horse form, jockey and trainer strike rates, Elo ratings) triples winner accuracy to 21.4% and brings calibration close to the market's. It still does not beat the market, which wins 28.7% of the time, and every betting strategy loses money after the track's take. The model never sees the odds.
 
-That negative result is the point of this pipeline. An earlier version of this project reported accuracy from a random row split and could not have detected any of this (see "Evaluation fix" below).
+An earlier version of this project reported accuracy from a random row split and could not have measured any of this (see "Evaluation fix" below).
 
 ![Calibration](reports/calibration.png)
 ![Bankroll](reports/bankroll.png)
+
+## Form features
+
+`horse_ml/features.py` builds 17 history features for every runner, using only races from earlier days. Same-day results are excluded too, since a jockey's fifth ride of the day should not know how the first four went.
+
+- **Horse form:** career starts, win and place rates, average finishing position, last-3 finishing position, last-3 time lost to the field, last-3 lengths behind, days since last run, first-start flag, rating change
+- **Jockey and trainer:** experience and win rate, shrunk toward the field average so 1 win from 2 rides is not read as 50%
+- **Elo ratings** for horse, jockey and trainer, updated after each race day from every head-to-head result in a race
+
+Each feature is then z-scored within its race, because what matters is how a runner compares with its rivals. The network predicts seconds relative to the field average rather than raw finish time, which removes distance, going and pace from the problem and is all the simulator needs to decide who wins.
+
+The leak test (`tests/test_features.py`) scrambles every result on or after a cutoff day and asserts that no feature on or before that day changes.
+
+`python neural_net_regression.py --features basic` trains the original six-column model for comparison.
 
 ## Evaluation fix
 
@@ -51,8 +65,8 @@ Now:
 | Test races | 4,648 partial races | 637 complete races |
 | Runners per test race | 1.7 | 12.5 |
 | Test races that also appear in training | 4,648 | 0 |
-| Reported winner accuracy | 8.3% (not meaningful) | 7.1% from the network, 6.9% after simulation |
-| Simulator Brier / log loss | 0.412 / 4.85 | 0.075 / 0.286 |
+| Reported winner accuracy (basic model) | 8.3% (not meaningful) | 7.1% from the network, 6.9% after simulation |
+| Simulator Brier / log loss (basic model) | 0.412 / 4.85 | 0.075 / 0.286 |
 | ROI | not computed | computed, see above |
 
 The original split is still available for comparison: `python neural_net_regression.py --split random`.
@@ -63,7 +77,7 @@ The original split is still available for comparison: `python neural_net_regress
 neural_network/       PyTorch model (training, evaluation, export for the simulator)
 linear_regression/    Baseline linear regression notebooks
 cpp_simulation/       Multithreaded Monte Carlo win-probability simulator (C++17, Catch2 tests)
-horse_ml/             Shared Python: leak-free splits, backtest, calibration
+horse_ml/             Shared Python: leak-free splits, form features, backtest, calibration
 scripts/              evaluate.py (backtest + calibration), download_data.py (rebuild data from Kaggle)
 tests/                pytest unit tests and an end-to-end smoke test
 reports/              Latest calibration and bankroll charts
@@ -133,11 +147,11 @@ python neural_net_regression.py
 ```
 
 Takes about 8 to 10 minutes on a 4-core CPU. Writes to `general_dataset/`:
-- `sim_input.csv` — one row per horse in the held-out races
+- `sim_input.csv` — one row per horse in the held-out races. With the default form features, the two time columns are seconds relative to the field average
 - `residual_sigma.txt` — within-race residual std dev (seconds) from out-of-fold training predictions
 - `train_metrics.json` — split report, CV error, test RMSE, winner accuracy
 
-Useful options: `--epochs N`, `--split random` (original split), `--no-show` (skip plot windows), `--sample-races N` (quick run on N races). `python neural_net_regression.py --help` lists them all.
+Useful options: `--features basic` (original six-column model), `--epochs N`, `--split random` (original split), `--no-show` (skip plot windows), `--sample-races N` (quick run on N races). `python neural_net_regression.py --help` lists them all.
 
 The notebooks (`neural_net_regression.ipynb`, `linear_regression/linear_regression.ipynb`) can be run interactively in Jupyter. They are unchanged exploratory work and still use the original row split, so treat their accuracy numbers as historical.
 

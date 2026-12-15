@@ -48,7 +48,8 @@ def test_training_exports_full_races(trained):
     assert metrics["split_report"]["races_in_both"] == 0
     sigma = float((out / "residual_sigma.txt").read_text())
     assert sigma > 0
-    assert json.loads((out / "train_metrics.json").read_text())["split"] == "time"
+    meta = json.loads((out / "train_metrics.json").read_text())
+    assert meta["split"] == "time" and meta["features"] == "form"
 
 
 def test_simulator_and_evaluation(trained):
@@ -70,3 +71,13 @@ def test_simulator_and_evaluation(trained):
                                    "--report-dir", str(out / "report")])
     assert len(table) == 4
     assert (out / "report" / "bankroll.png").exists()
+
+
+def test_basic_features_still_train(tmp_path):
+    """The original six-column, raw finish-time model stays available."""
+    import neural_net_regression as nnr
+
+    m = nnr.main(["--features", "basic", "--epochs", "1", "--folds", "2", "--sample-races", "120",
+                  "--out-dir", str(tmp_path), "--no-show"])
+    assert m["features"] == "basic"
+    assert (tmp_path / "sim_input.csv").exists()
