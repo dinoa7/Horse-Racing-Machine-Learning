@@ -235,7 +235,7 @@ def main(argv=None):
 
     #************************Model Test Phase************************
     y_preds = predict(final_model, final_scaler.transform(x_test_df.values), device)
-    test_out = test_df[["race_id", "horse_id", "won", "win_odds", "date"]].copy()
+    test_out = test_df[["race_id", "horse_id", "won", "win_odds", "date", "result"]].copy()
     test_out["predicted_finish_time"] = y_preds
     test_out["actual_finish_time"] = y_test
 
@@ -263,7 +263,7 @@ def main(argv=None):
     #************************Export for C++ Monte Carlo simulation************************
     os.makedirs(args.out_dir, exist_ok=True)
     sim_input = test_out[["race_id", "horse_id", "predicted_finish_time", "actual_finish_time",
-                          "won", "win_odds", "date"]]
+                          "won", "win_odds", "date", "result"]]
     sim_input.to_csv(os.path.join(args.out_dir, "sim_input.csv"), index=False)
     with open(os.path.join(args.out_dir, "residual_sigma.txt"), "w") as f:
         f.write(str(sigma_within))

@@ -33,7 +33,7 @@ TARGET = "finish_time"
 
 def load_races(path: str) -> pd.DataFrame:
     df = pd.read_csv(path)
-    missing = set(NUMERIC_FEATURES + META_COLUMNS + [TARGET, "race_class"]) - set(df.columns)
+    missing = set(NUMERIC_FEATURES + META_COLUMNS + [TARGET, "race_class", "result"]) - set(df.columns)
     if missing:
         raise ValueError(f"{path} is missing columns: {sorted(missing)}")
     return df

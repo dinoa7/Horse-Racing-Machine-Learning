@@ -27,8 +27,9 @@ def load(sim_output, sim_input):
     out = pd.read_csv(sim_output)
     if os.path.exists(sim_input):
         inp = pd.read_csv(sim_input)
-        if "date" in inp.columns:
-            out = out.merge(inp[["race_id", "horse_id", "date"]], on=["race_id", "horse_id"], how="left")
+        extra = [c for c in ("date", "result") if c in inp.columns]
+        if extra:
+            out = out.merge(inp[["race_id", "horse_id"] + extra], on=["race_id", "horse_id"], how="left")
     out["won"] = out["won"].astype(int)
     out = out[out["win_odds"] > 1.0].copy()
     out["market_probability"] = market_probability(out)
@@ -37,6 +38,22 @@ def load(sim_output, sim_input):
 
 def fmt_pct(x):
     return f"{x:+.1%}"
+
+
+def place_scores(df):
+    """Brier score of the simulator's top-2 and top-3 probabilities vs an equal-chance baseline."""
+    need = {"top2_probability", "top3_probability", "result"}
+    if not need <= set(df.columns) or df["result"].isna().any():
+        return None
+    field = df.groupby("race_id")["result"].transform("size")
+    rows = []
+    for k, col in ((2, "top2_probability"), (3, "top3_probability")):
+        y = (df["result"] <= k).astype(float)
+        base = (k / field).clip(upper=1.0)
+        rows.append({"outcome": f"top {k}", "base_rate": float(y.mean()),
+                     "brier_model": float(((df[col] - y) ** 2).mean()),
+                     "brier_equal_chance": float(((base - y) ** 2).mean())})
+    return pd.DataFrame(rows)
 
 
 def fmt_dd(v):
@@ -75,6 +92,11 @@ def main(argv=None):
     show["hit_rate"] = show["hit_rate"].map(lambda v: f"{v:.1%}")
     show["max_drawdown_pct"] = show["max_drawdown_pct"].map(fmt_dd)
     print(show.to_string(index=False, float_format=lambda v: f"{v:.2f}"))
+
+    place = place_scores(df)
+    if place is not None:
+        print("\n=== Finishing in the first two / first three (Brier, lower is better) ===")
+        print(place.to_string(index=False, float_format=lambda v: f"{v:.4f}"))
 
     if args.report_dir:
         write_report(args.report_dir, df, scores, rel_model, rel_market, table, curves)
