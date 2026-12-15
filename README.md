@@ -43,6 +43,25 @@ The leak test (`tests/test_features.py`) scrambles every result on or after a cu
 
 `python neural_net_regression.py --features basic` trains the original six-column model for comparison.
 
+## Does the model add anything to the odds?
+
+The default model never sees the odds. `--with-odds` trains a second model that also gets the market's implied win probability, and `scripts/compare_models.py` scores both on the same held-out races next to the market itself.
+
+| 637 held-out races | Top-1 accuracy | Brier | Log loss | ROI, top pick | ROI, +EV bets |
+|---|---|---|---|---|---|
+| Form model, no odds | 21.4% | 0.0707 | 0.2621 | -19.8% | -23.0% |
+| Form model + odds | 25.4% | 0.0691 | 0.2512 | -21.5% | -15.1% |
+| Market (odds only) | 28.7% | 0.0675 | 0.2415 | -12.1% (bet the favorite) | n/a |
+
+Giving the model the odds helps it, but it still ends up **worse than simply reading the odds**. So on this data the form features carry no information the market has not already priced in, and passing the odds through a finish-time regression and a Gaussian simulation loses some of what they say. The odds here are final win odds, which is also why the no-odds model stays the default: a model that needs the closing price cannot be used to bet before the price exists.
+
+```bash
+python neural_network/neural_net_regression.py --no-show --with-odds --out-dir general_dataset/with_odds
+cpp_simulation/build/monte_carlo --input general_dataset/with_odds/sim_input.csv \
+    --output general_dataset/with_odds/sim_output.csv --sigma-file general_dataset/with_odds/residual_sigma.txt
+python scripts/compare_models.py --report reports/odds_comparison.md
+```
+
 ## Evaluation fix
 
 The first version split the data by row at random (`train_test_split` on runners, plain `KFold`). Measured on this dataset, that split:
@@ -78,7 +97,8 @@ neural_network/       PyTorch model (training, evaluation, export for the simula
 linear_regression/    Baseline linear regression notebooks
 cpp_simulation/       Multithreaded Monte Carlo win-probability simulator (C++17, Catch2 tests)
 horse_ml/             Shared Python: leak-free splits, form features, backtest, calibration
-scripts/              evaluate.py (backtest + calibration), download_data.py (rebuild data from Kaggle)
+scripts/              evaluate.py (backtest + calibration), compare_models.py (with-odds vs no-odds),
+                      download_data.py (rebuild data from Kaggle)
 tests/                pytest unit tests and an end-to-end smoke test
 reports/              Latest calibration and bankroll charts
 general_dataset/      Cleaned CSV data and model output files

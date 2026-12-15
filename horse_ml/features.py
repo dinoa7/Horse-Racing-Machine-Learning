@@ -150,7 +150,25 @@ RELATIVE_BASE = ["draw", "horse_rating", "declared_weight", "horse_age", "actual
 RAW_CONTEXT = ["field_size", "distance", "h_first_start"]
 
 
-def form_feature_matrix(df_with_form: pd.DataFrame) -> pd.DataFrame:
+def market_features(df: pd.DataFrame) -> pd.DataFrame:
+    """The betting market's view of each runner, for the --with-odds model only.
+
+    log of the odds-implied win probability (bookmaker margin removed), raw and
+    relative to the field. The odds in this dataset are final win odds, so a
+    model using them answers "can form add anything to the market?", not
+    "can we predict without the market?".
+    """
+    raw = 1.0 / df["win_odds"].clip(lower=1.01)
+    prob = raw / raw.groupby(df["race_id"]).transform("sum")
+    out = pd.DataFrame({"mkt_log_prob": np.log(prob)}, index=df.index)
+    out["mkt_log_prob_rel"] = race_relative(df.assign(mkt_log_prob=out["mkt_log_prob"]), ["mkt_log_prob"])
+    return out
+
+
+def form_feature_matrix(df_with_form: pd.DataFrame, with_odds: bool = False) -> pd.DataFrame:
     """Model inputs for --features form: every runner described relative to its rivals."""
     rel = race_relative(df_with_form, RELATIVE_BASE + FORM_FEATURES)
-    return pd.concat([rel, df_with_form[RAW_CONTEXT].astype(float)], axis=1)
+    parts = [rel, df_with_form[RAW_CONTEXT].astype(float)]
+    if with_odds:
+        parts.append(market_features(df_with_form))
+    return pd.concat(parts, axis=1)

@@ -96,3 +96,14 @@ def test_form_matrix_has_no_market_or_outcome_columns(formed):
     assert not any(c in banned or c.replace("_rel", "") in banned for c in x.columns)
     train, test = time_race_split(formed)
     assert list(form_feature_matrix(train).columns) == list(form_feature_matrix(test).columns)
+
+
+def test_market_features_only_when_asked(formed):
+    from horse_ml.features import market_features
+
+    without = form_feature_matrix(formed)
+    with_odds = form_feature_matrix(formed, with_odds=True)
+    assert not any(c.startswith("mkt_") for c in without.columns)
+    assert [c for c in with_odds.columns if c not in without.columns] == ["mkt_log_prob", "mkt_log_prob_rel"]
+    m = market_features(formed)
+    assert np.allclose(np.exp(m.mkt_log_prob).groupby(formed.race_id).sum(), 1.0)
