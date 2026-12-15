@@ -82,6 +82,9 @@ def parse_args(argv=None):
                    help="form = race-relative inputs plus horse/jockey/trainer history and Elo, predicting "
                         "seconds relative to the field average (default); basic = the original six "
                         "columns predicting raw finish time")
+    p.add_argument("--with-odds", action="store_true",
+                   help="also feed the market's implied win probability to the model (needs --features form). "
+                        "Off by default so the model stays independent of the market")
     p.add_argument("--test-frac", type=float, default=0.1)
     p.add_argument("--epochs", type=int, default=200)
     p.add_argument("--folds", type=int, default=5)
@@ -151,6 +154,8 @@ def winner_accuracy(frame, pred_col):
 
 def main(argv=None):
     args = parse_args(argv)
+    if args.with_odds and args.features != "form":
+        raise SystemExit("--with-odds needs --features form")
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -173,7 +178,8 @@ def main(argv=None):
     print("Split:", json.dumps(report, indent=2))
 
     if args.features == "form":
-        x_train_df, x_test_df = form_feature_matrix(train_df), form_feature_matrix(test_df)
+        x_train_df = form_feature_matrix(train_df, args.with_odds)
+        x_test_df = form_feature_matrix(test_df, args.with_odds)
         # Target: seconds slower (+) or faster (-) than the field average. Who
         # wins depends only on this, and it removes distance, going and pace.
         y_train, y_test = train_df["time_dev"].to_numpy(), test_df["time_dev"].to_numpy()
@@ -182,7 +188,7 @@ def main(argv=None):
         x_train_df, x_test_df = feature_matrix(train_df), feature_matrix(test_df)
         y_train, y_test = train_df[TARGET].to_numpy(), test_df[TARGET].to_numpy()
         unit = "s"
-    print(f"Features: {args.features} ({x_train_df.shape[1]} columns), target in {unit}")
+    print(f"Features: {args.features}{' + market odds' if args.with_odds else ''} ({x_train_df.shape[1]} columns), target in {unit}")
 
     #************************Race-grouped cross-validation************************
     # GroupKFold keeps every race inside one fold. Out-of-fold predictions give
@@ -262,7 +268,7 @@ def main(argv=None):
     with open(os.path.join(args.out_dir, "residual_sigma.txt"), "w") as f:
         f.write(str(sigma_within))
     metrics = {
-        "split": args.split, "features": args.features, "epochs": args.epochs, "split_report": report,
+        "split": args.split, "features": args.features, "with_odds": args.with_odds, "epochs": args.epochs, "split_report": report,
         "cv_val_mse_mean": float(np.mean(fold_mse)), "test_rmse": test_rmse,
         "winner_accuracy": acc, "favorite_accuracy": float(fav),
         "sigma_global": sigma_global, "sigma_within_race": sigma_within,

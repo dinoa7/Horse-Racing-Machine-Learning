@@ -81,3 +81,36 @@ def test_basic_features_still_train(tmp_path):
                   "--out-dir", str(tmp_path), "--no-show"])
     assert m["features"] == "basic"
     assert (tmp_path / "sim_input.csv").exists()
+
+
+def test_with_odds_model_and_comparison(trained, tmp_path):
+    """--with-odds trains, and compare_models scores both runs on the same races."""
+    binary = find_binary()
+    if binary is None:
+        pytest.skip("monte_carlo binary not built")
+    import neural_net_regression as nnr
+
+    base, _ = trained
+    odds = tmp_path / "with_odds"
+    m = nnr.main(["--with-odds", "--epochs", "2", "--folds", "2", "--sample-races", "200",
+                  "--out-dir", str(odds), "--no-show"])
+    assert m["with_odds"] is True
+    for folder in (base, odds):
+        subprocess.run([binary, "--input", str(folder / "sim_input.csv"),
+                        "--output", str(folder / "sim_output.csv"),
+                        "--sigma-file", str(folder / "residual_sigma.txt"), "--trials", "1000"],
+                       capture_output=True, text=True, check=True)
+    sys.path.insert(0, os.path.join(REPO, "scripts"))
+    import compare_models
+
+    table = compare_models.main(["--run", f"No odds={base}", "--run", f"With odds={odds}",
+                                 "--report", str(tmp_path / "cmp.md")])
+    assert list(table["model"]) == ["No odds", "With odds", "Market (odds only)"]
+    assert (tmp_path / "cmp.md").exists()
+
+
+def test_with_odds_requires_form_features():
+    import neural_net_regression as nnr
+
+    with pytest.raises(SystemExit):
+        nnr.main(["--with-odds", "--features", "basic", "--no-show"])
