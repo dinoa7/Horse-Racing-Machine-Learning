@@ -8,9 +8,11 @@ Converts the PyTorch model's deterministic finish-time predictions into per-hors
 For each race the simulator:
 
 1. Takes each horse's `predicted_finish_time` as the mean of a Gaussian.
-2. Draws N independent noise samples (std dev = `sigma`, the model's residual standard deviation on the test set).
+2. Draws N independent noise samples (std dev = `sigma`, the model's within-race residual standard deviation, measured on out-of-fold training predictions so the test set is never used to tune the simulator).
 3. In each trial the horse with the lowest sampled time wins.
 4. Win probability = (trials won) / N.
+
+Races are independent, so they are simulated in parallel on a pool of `std::thread` workers that pull races from a shared atomic counter. Each race has its own RNG seeded from `(seed, race index)`, which makes the output identical for any `--threads` value.
 
 This converts a single-point prediction into a probability distribution over outcomes,
 and allows meaningful metrics (Brier score, log loss) and expected-value bet detection.
@@ -32,7 +34,7 @@ python neural_net_regression.py
 
 This writes two files into `general_dataset/`:
 - `sim_input.csv` — one row per horse in the test set
-- `residual_sigma.txt` — a single float: the std dev of (predicted − actual) on the test set
+- `residual_sigma.txt` — a single float: within-race std dev of (predicted − actual) on out-of-fold training predictions
 
 ## Step 2 — build
 
@@ -77,6 +79,7 @@ With options:
 | `--sigma-file PATH` | `../general_dataset/residual_sigma.txt` | File produced by the Python script |
 | `--trials N` | `10000` | Monte Carlo trials per race |
 | `--seed N` | `42` | RNG seed — same seed + same input = identical output |
+| `--threads N` | `0` (all cores) | Worker threads; results do not depend on N |
 | `--help` | | Print usage |
 
 ## Output
@@ -97,6 +100,8 @@ Metrics printed to stdout after the run:
 - **Brier score** — mean squared error of win probabilities vs. binary outcomes (lower is better; 0 = perfect)
 - **Log loss** — cross-entropy of probabilities vs. outcomes (lower is better)
 - **EV bets** — horses where `win_probability > 1/win_odds` (normalized per race to remove bookmaker margin)
+
+For ROI, drawdown and calibration on these probabilities, run `python scripts/evaluate.py` from the repo root.
 
 ## Running tests
 

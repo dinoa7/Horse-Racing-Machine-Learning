@@ -20,6 +20,8 @@ add_library(sim_lib STATIC
     src/metrics.cpp
 )
 target_include_directories(sim_lib PUBLIC src)
+find_package(Threads REQUIRED)
+target_link_libraries(sim_lib PUBLIC Threads::Threads)
 
 # --- Main binary ---
 add_executable(monte_carlo src/main.cpp)

@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  cpp:
+    name: C++ simulator (build + Catch2 tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S cpp_simulation -B cpp_simulation/build -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build cpp_simulation/build -j
+      - name: Test
+        run: ctest --test-dir cpp_simulation/build --output-on-failure
+      - uses: actions/upload-artifact@v4
+        with:
+          name: monte_carlo
+          path: cpp_simulation/build/monte_carlo
+
+  python:
+    name: Python pipeline (unit + end-to-end smoke)
+    needs: cpp
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Install CPU-only PyTorch and requirements
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: monte_carlo
+          path: cpp_simulation/build
+      - name: Test
+        env:
+          MPLBACKEND: Agg
+          MONTE_CARLO_BIN: cpp_simulation/build/monte_carlo
+        run: |
+          chmod +x cpp_simulation/build/monte_carlo
+          python -m pytest -v
